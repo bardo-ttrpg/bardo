@@ -298,32 +298,75 @@ const engineOf = (s: State): EngineState => {
   return engine;
 };
 
-export const locateCampaign = (explicit: string | null, cwd: string) =>
+/** Why a folder `--campaign` or `BARDO_CAMPAIGN` names holds no campaign: fixed text, no path. */
+const namedFolderFault = (
+  source: string,
+  kind: "missing" | "empty" | "file",
+) =>
+  kind === "missing"
+    ? `The folder ${source} names does not exist.`
+    : kind === "empty"
+      ? `The folder ${source} names holds no bardo.json.`
+      : `The folder ${source} names is a file, not a campaign folder.`;
+const namedFolderHint = (source: string) =>
+  `Check the folder ${source} names: bardo init makes a campaign in a new or empty folder (--here for one that holds other files).`;
+/**
+ * The NO_CAMPAIGN texts the error boundary may show as they are: they hold no path, which could
+ * hold a hidden name before any lens exists (#75).
+ */
+export const NAMED_FOLDER_TEXTS: ReadonlySet<string> = new Set(
+  ["--campaign", "BARDO_CAMPAIGN"].flatMap((s) => [
+    ...(["missing", "empty", "file"] as const).map((k) =>
+      namedFolderFault(s, k),
+    ),
+    namedFolderHint(s),
+  ]),
+);
+
+/**
+ * The campaign a command runs in: the folder `--campaign` names; else the nearest folder holding
+ * bardo.json, from `cwd` up; else the one `BARDO_CAMPAIGN` names. The folder you stand in beats a
+ * stale BARDO_CAMPAIGN, as the help and README say (#75).
+ */
+export const locateCampaign = (
+  flag: string | null,
+  env: string | null,
+  cwd: string,
+) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    if (explicit !== null) {
-      const dir = path.resolve(cwd, explicit);
-      if (
-        yield* fs
-          .exists(path.join(dir, "bardo.json"))
-          .pipe(Effect.orElseSucceed(() => false))
-      )
-        return dir;
-      return yield* bardoError("NO_CAMPAIGN", `No bardo.json in ${dir}.`);
-    }
+    const holds = (dir: string) =>
+      fs
+        .exists(path.join(dir, "bardo.json"))
+        .pipe(Effect.orElseSucceed(() => false));
+    const named = (given: string, source: string) =>
+      Effect.gen(function* () {
+        const dir = path.resolve(cwd, given);
+        if (yield* holds(dir)) return dir;
+        const kind = yield* fs.stat(dir).pipe(
+          Effect.map((s) => s.type),
+          Effect.orElseSucceed(() => null),
+        );
+        return yield* bardoError(
+          "NO_CAMPAIGN",
+          namedFolderFault(
+            source,
+            kind === null ? "missing" : kind === "Directory" ? "empty" : "file",
+          ),
+          namedFolderHint(source),
+        );
+      });
+    if (flag !== null) return yield* named(flag, "--campaign");
     let dir = path.resolve(cwd);
     for (;;) {
-      if (
-        yield* fs
-          .exists(path.join(dir, "bardo.json"))
-          .pipe(Effect.orElseSucceed(() => false))
-      )
-        return dir;
+      if (yield* holds(dir)) return dir;
       const up = path.dirname(dir);
-      if (up === dir) return yield* bardoError("NO_CAMPAIGN");
+      if (up === dir) break;
       dir = up;
     }
+    if (env !== null) return yield* named(env, "BARDO_CAMPAIGN");
+    return yield* bardoError("NO_CAMPAIGN");
   });
 
 export interface Witnessed {
@@ -965,6 +1008,24 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           "BAD_CAMPAIGN",
           ".bardo/state.json cannot be read.",
         );
+      // events happened but their log is gone: a command would start the log over, and session
+      // zero, the clocks and undo would read it as a new campaign (#74). A pending journal
+      // writes the log itself; an unreadable log is reported where the log is read.
+      if (s.revision > 0) {
+        const quiet = Effect.orElseSucceed(() => "");
+        const log = yield* readRaw(EVENTS).pipe(quiet);
+        const pending = yield* readRaw(JOURNAL).pipe(quiet);
+        // missing, or emptied: no line of it is an event (PR #87 review)
+        const none =
+          log === null ||
+          !log.split("\n").some((l) => parseEventLine(l) !== null);
+        if (none && pending === null)
+          return yield* bardoError(
+            "BAD_CAMPAIGN",
+            `.bardo/events.jsonl ${log === null ? "is missing" : "holds no events"}, but .bardo/state.json says ${s.revision === 1 ? "1 event" : `${s.revision} events`} happened: Bardo will not start the log over.`,
+            "Put .bardo/events.jsonl back from a copy or version control.",
+          );
+      }
       return s;
     });
 
@@ -1547,10 +1608,14 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           pf.failure.code,
           `${pf.failure.message} ${pf.failure.hint ?? ""}`.trim(),
         );
-      return issue(
-        "PENDING_RECOVERY",
-        `Command ${j.success.seq} stopped before it finished (it writes ${j.success.writes.map((w) => w.path).join(", ") || "no files"}). The next command that changes the campaign (for example bardo check --accept) completes it.`,
-      );
+      // the files it writes, by path, so a view that hides a name in one says how to see it
+      return {
+        ...issue(
+          "PENDING_RECOVERY",
+          `Command ${j.success.seq} stopped before it finished (it writes ${j.success.writes.map((w) => w.path).join(", ") || "no files"}). The next command that changes the campaign (for example bardo check --accept) completes it.`,
+        ),
+        writes: j.success.writes.map((w) => ({ path: w.path })),
+      };
     });
 
     /**
@@ -2396,8 +2461,16 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       ),
     );
 
+    /**
+     * `body` under the campaign's lock, waiting for a running command like any other: what it
+     * reads, no commit is half way through (check, #74). It finishes no stopped command.
+     */
+    const locked = <A, E, R>(body: Effect.Effect<A, E, R>) =>
+      withLock(() => body);
+
     return {
       root,
+      locked,
       read,
       readRaw,
       listMarkdown,

@@ -19,7 +19,7 @@ You are the Game Master of a tabletop RPG campaign kept in a folder by Bardo. Ba
 
 ## First steps
 
-1. **Find the campaign**: the folder holding `bardo.json`, here or in a parent folder. `bardo` commands find it themselves; `--campaign <dir>` (or `BARDO_CAMPAIGN`) names another.
+1. **Find the campaign**: the folder holding `bardo.json`, here or in a parent folder. `bardo` commands find it themselves; `--campaign <dir>` names another, and `BARDO_CAMPAIGN` is used only outside any campaign folder.
 2. **Read the guide.** If the campaign's `AGENTS.md` ("Game Master guide") is already loaded, you have it: skip this step. Otherwise run `bardo guide` and read all of it before you play: it prints the campaign's guide, for the modules it has on, with the owner's notes. Outside a campaign it prints the guide with every module.
 3. **Play.** Run `bardo check` and `bardo setup --all` (finish session zero first if it is not done), then play by the guide's game loop.
 4. **No campaign yet**: offer to create one with `bardo init [<dir>] --name "<name>"`, then read the guide (`bardo guide` in the new folder) and hold session zero with the player as it says.
