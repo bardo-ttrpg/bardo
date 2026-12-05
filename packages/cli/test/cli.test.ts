@@ -1192,7 +1192,9 @@ describe("check --fix", () => {
           .pipe(Effect.exit);
       }).pipe(Effect.provide(NodeServices.layer)),
     );
-  it("repairs the review's torn event append: fragment, then the recovered copy", async () => {
+  // the review's torn event append: a fragment of the unfinished command's own event. Recovery
+  // puts the whole line in its place, so nothing is left to repair (issue #73, torn-tail.test)
+  it("puts the review's torn event append back whole: the fragment, then the recovered line", async () => {
     const dir = campaign();
     expect((await bardoIn(dir, "roll", "1d6", "--reason", "a")).code).toBe(0);
     await crashAt(dir, "state");
@@ -1203,32 +1205,11 @@ describe("check --fix", () => {
     const sound = readFileSync(events, "utf8");
     writeFileSync(events, sound + (j.event as string).slice(0, 80));
     rmSync(join(dir, ".bardo/lock"), { force: true });
-    const bad = await bardoIn(dir, "check", "--accept", "--json");
-    expect(bad.json).toMatchObject({ error: { code: "CHECK_FAILED" } });
-    const c = await bardoIn(dir, "check", "--json");
-    expect(JSON.stringify(c.json)).toContain("check --fix");
-    const fix = await bardoIn(dir, "check", "--fix", "--json");
-    expect(fix.code, fix.stdout).toBe(0);
-    expect(fix.json).toMatchObject({
-      ok: true,
-      data: {
-        errors: [],
-        repaired: [{ path: ".bardo/events.jsonl", line: 2 }],
-      },
-    });
+    const accepted = await bardoIn(dir, "check", "--accept", "--json");
+    expect(accepted.code, accepted.stdout).toBe(0);
     const kept = readFileSync(events, "utf8");
-    const log = kept
-      .trim()
-      .split("\n")
-      .map((l) => JSON.parse(l));
-    expect(log.map((e) => e.command)).toEqual(["roll", "record", "repair"]);
     expect(kept.startsWith(`${sound}${j.event}\n`)).toBe(true);
-    const archived = readdirSync(join(dir, ".bardo/damaged"));
-    expect(archived).toHaveLength(1);
-    expect(archived[0]).toMatch(/-events\.jsonl$/);
-    expect(
-      readFileSync(join(dir, ".bardo/damaged", archived[0] as string), "utf8"),
-    ).toBe(`${(j.event as string).slice(0, 80)}\n`);
+    expect(existsSync(join(dir, ".bardo/damaged"))).toBe(false);
     expect((await bardoIn(dir, "check", "--json")).json).toMatchObject({
       ok: true,
       data: { errors: [] },
