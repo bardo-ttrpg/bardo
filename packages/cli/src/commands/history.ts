@@ -1,6 +1,7 @@
 import { historyView } from "@bardo/core";
 import { Effect } from "effect";
 import { Command, Flag } from "effect/cli";
+import { bardoError } from "../errors.ts";
 import { viewLens } from "../lens.ts";
 import { erased, type Success } from "../output.ts";
 import { asFlag, gmFlag, gmMark, open, run, viewSpec } from "./shared.ts";
@@ -23,11 +24,17 @@ export const history = Command.make(
   (input) =>
     run(
       Effect.gen(function* () {
+        // 0 or a negative count showed one entry without a word (#75)
+        if (input.limit < 1)
+          return yield* bardoError(
+            "USAGE",
+            "--limit counts entries: give 1 or more (up to 1000).",
+          );
         const spec = yield* viewSpec(input);
         const store = yield* open;
         const { events, dice } = yield* store.logs;
         const st = yield* store.state;
-        const limit = Math.max(1, Math.min(input.limit, 1000));
+        const limit = Math.min(input.limit, 1000);
         const { lens, claims } = yield* viewLens(store, spec, "fail-closed", {
           gm: "config",
         });
