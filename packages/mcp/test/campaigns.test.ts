@@ -149,8 +149,8 @@ describe("ranOf", () => {
       expect(r.stderr).toMatch(/may have been recorded.*bardo history/);
       expect(`${r.stdout}${r.stderr}`).not.toContain(secret);
     }
-    expect(slow.stderr).toMatch(/ran past 60 s/);
-    expect(loud.stderr).toMatch(/output passed 16 MB/);
+    expect(slow.stderr).toMatch(/ran past 45 s/);
+    expect(loud.stderr).toMatch(/output passed 1 MB/);
   });
   it("names a process that could not start without its command line", async () => {
     const r = await new Promise<Parameters<typeof ranOf>>((resolve) =>

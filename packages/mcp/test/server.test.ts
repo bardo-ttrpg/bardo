@@ -17,8 +17,15 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { coreHardRules } from "../../cli/src/templates/guide.ts";
+import { SLOW } from "../../cli/test/slow.ts";
 import pkg from "../package.json" with { type: "json" };
-import { campaignDir } from "../src/server.ts";
+import {
+  campaignDir,
+  KILL_AFTER_MS,
+  MAX_OUTPUT,
+  run,
+  TIMEOUT_MS,
+} from "../src/server.ts";
 
 const BIN = fileURLToPath(new URL("../dist/bardo-mcp.mjs", import.meta.url));
 const home = mkdtempSync(join(tmpdir(), "bardo-mcp-"));
@@ -58,15 +65,56 @@ afterAll(async () => {
 });
 
 describe("the Bardo MCP server", () => {
-  it("names itself, and its instructions carry the guide's hard rules word for word", () => {
+  it("names itself, and its instructions carry the guide's hard rules, never asking to read files", () => {
     expect(client.getServerVersion()).toMatchObject({
       name: "bardo",
       version: pkg.version,
     });
     const instructions = client.getInstructions() ?? "";
-    expect(instructions).toContain(coreHardRules);
+    // every rule word for word, but the sentence about reading files: here there are no file
+    // tools, and the instructions say so (#72)
+    const [before, after] = coreHardRules.split(" To look at campaign files");
+    expect(instructions).toContain(before);
+    expect(instructions).toContain(
+      after?.slice(after.indexOf("refuses.") + "refuses.".length),
+    );
+    expect(instructions).not.toMatch(
+      /use your own tools|reading and listing files/,
+    );
     expect(instructions).toContain('`args: ["guide"]`');
   });
+  it("answers a named folder with no campaign itself, never with the CLI's --campaign hint", async () => {
+    const r = await call({ campaign: "nowhere-yet", args: ["scene"] });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain('No campaign is in the folder "nowhere-yet"');
+    expect(r.text).not.toContain("--campaign");
+  });
+  it(
+    "stops a command that ignores SIGTERM, and cuts output well under a client's 10 MB",
+    async () => {
+      const own = mkdtempSync(join(tmpdir(), "bardo-mcp-fake-"));
+      const fake = join(own, "fake-cli.mjs");
+      writeFileSync(
+        fake,
+        `process.on("SIGTERM", () => {});
+if (process.argv[2] === "loud") process.stdout.write("x".repeat(${2 * MAX_OUTPUT}));
+setInterval(() => undefined, 1000);
+`,
+      );
+      const started = Date.now();
+      const slow = await run(["quiet"], own, fake, 300);
+      expect(Date.now() - started).toBeLessThan(300 + KILL_AFTER_MS + 3000);
+      expect(slow.code).toBe(1);
+      expect(slow.stderr).toContain("The server stopped this bardo command");
+      const loud = await run(["loud"], own, fake, 300);
+      expect(loud.stdout.length).toBeLessThanOrEqual(MAX_OUTPUT);
+      expect(loud.stderr).toContain("only its start is shown");
+      expect(MAX_OUTPUT).toBeLessThan(10 * 1024 * 1024);
+      expect(TIMEOUT_MS).toBeLessThan(60_000);
+      rmSync(own, { recursive: true, force: true });
+    },
+    20_000 * SLOW,
+  );
   it("has two tools: campaigns, and bardo for one command", async () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(["bardo", "campaigns"]);

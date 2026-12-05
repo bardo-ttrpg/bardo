@@ -38,11 +38,17 @@ export const campaignDir = (root: string, name: string) =>
     ? join(root, name)
     : null;
 
+// the guide's rules for a terminal: here the model reads the world through bardo alone (#72)
+const READ_FILES =
+  " To look at campaign files, use your own tools for reading and listing files, not shell commands such as `ls`, `find` or `cat`, which such a setup refuses.";
+if (!coreHardRules.includes(READ_FILES))
+  throw new Error("The guide's hard rules changed: update READ_FILES.");
+
 export const instructions = `# Bardo Game Master
 
 You are the Game Master of a tabletop RPG campaign kept by Bardo. ${role}
 
-${coreHardRules}
+${coreHardRules.replace(READ_FILES, "")}
 
 ## Playing through this server
 
@@ -58,8 +64,12 @@ interface Ran {
   readonly stderr: string;
 }
 
-const TIMEOUT_MS = 60_000;
-const MAX_OUTPUT = 16 * 1024 * 1024;
+// under the 60 s a client commonly waits, so the "stopped" answer reaches the model (#72)
+export const TIMEOUT_MS = 45_000;
+/** How long a process stopped for its time has to exit before it is killed. */
+export const KILL_AFTER_MS = 5_000;
+// far under the 10 MB a client reads as one message; no command prints a megabyte (#72)
+export const MAX_OUTPUT = 1024 * 1024;
 
 /**
  * What a call answers for a finished bardo process. A process stopped by the server (too slow,
@@ -74,7 +84,7 @@ export const ranOf = (
   if (error === null) return { code: 0, stdout, stderr };
   const stopped =
     error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER"
-      ? `its output passed ${MAX_OUTPUT / 1024 / 1024} MB`
+      ? `its output passed ${MAX_OUTPUT / 1024 / 1024} MB, so only its start is shown`
       : error.killed === true || typeof error.signal === "string"
         ? `it ran past ${TIMEOUT_MS / 1000} s`
         : null;
@@ -95,22 +105,27 @@ export const ranOf = (
   };
 };
 
-const run = (args: readonly string[], cwd: string) =>
+export const run = (
+  args: readonly string[],
+  cwd: string,
+  bin: string = CLI_BIN,
+  timeout: number = TIMEOUT_MS,
+) =>
   new Promise<Ran>((resolve) => {
     // BARDO_CAMPAIGN would name another campaign than the one the call names
     const { BARDO_CAMPAIGN: _, ...env } = process.env;
-    execFile(
+    let kill: NodeJS.Timeout | undefined;
+    const child = execFile(
       process.execPath,
-      [CLI_BIN, ...args],
-      {
-        cwd,
-        env,
-        timeout: TIMEOUT_MS,
-        maxBuffer: MAX_OUTPUT,
-        windowsHide: true,
+      [bin, ...args],
+      { cwd, env, timeout, maxBuffer: MAX_OUTPUT, windowsHide: true },
+      (error, stdout, stderr) => {
+        clearTimeout(kill);
+        resolve(ranOf(error, stdout, stderr));
       },
-      (error, stdout, stderr) => resolve(ranOf(error, stdout, stderr)),
     );
+    // a process that ignores SIGTERM would hold the call open and outlive it
+    kill = setTimeout(() => child.kill("SIGKILL"), timeout + KILL_AFTER_MS);
   });
 
 /**
@@ -287,6 +302,15 @@ export function bardoServer(root: string, version: string) {
       if (args[0] === "init" && !initKeepsItsFolder(args.slice(1)))
         return text(
           "For init, give only --name: the server makes the campaign's folder from `campaign`.",
+          true,
+        );
+      if (
+        args[0] !== "init" &&
+        !args.some((a) => ALONE.includes(a)) &&
+        !existsSync(join(dir, "bardo.json"))
+      )
+        return text(
+          `No campaign is in the folder "${campaign}": call \`campaigns\` to list them, or create one with ["init", "--name", "<name>"].`,
           true,
         );
       if (args[0] === "init") mkdirSync(root, { recursive: true });
