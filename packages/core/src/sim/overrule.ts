@@ -161,6 +161,13 @@ export function decideOverrule(
           path: e.path,
           content: serializeEntityFile({ ...e.header, at: c.from }, e.body),
         });
+        // walked back off a goal's place: the goal is not reached any more (#76)
+        clocks = clocks.map((k) => {
+          if (k.npc !== c.who || k.toward !== c.to || k.reached === undefined)
+            return k;
+          const { reached: _r, ...open } = k;
+          return open;
+        });
         return `${e.header.name} is back at ${world.entities.get(c.from)?.header.name ?? c.from}`;
       }
       case "stock": {
@@ -172,10 +179,12 @@ export function decideOverrule(
         return `${c.market}: ${c.good} stock ${back > 0 ? "-" : "+"}${Math.abs(back)}`;
       }
       case "rate": {
+        // a rate drifts both ways, toward the pack's rate too: the drift taken back is the whole
+        // step, not only its part past the pack's rate, as stock's is (#76)
         const now = shifts[c.currency] ?? 0;
-        const back = left(c.by, now);
-        if (back === 0) return "";
-        const next = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, now - back));
+        if (c.by === 0) return "";
+        const next = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, now - c.by));
+        if (next === now) return "";
         if (next === 0) delete shifts[c.currency];
         else shifts[c.currency] = next;
         return `${c.currency}: rate drift taken back`;

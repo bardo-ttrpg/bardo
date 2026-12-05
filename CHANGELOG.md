@@ -11,6 +11,10 @@ All notable changes to Bardo are listed here. The format follows [Keep a Changel
 
 ### Fixed
 
+- **An NPC with several goals works on each in turn.** It worked only on the first goal clock by id, and a goal it had finished blocked the others for good. It now works on its oldest unfinished goal; a goal is finished when its clock is full and the NPC has reached its place, if it names one, and the NPC then goes on to the next (the clock records `reached`).
+- **`bardo overrule` takes back an exchange-rate drift toward the pack's rate.** It counted only the part past the pack's rate and refused with `RESULT_GONE`.
+- **Joining a faction again without `--rank` keeps the rank.** It was replaced by a plain membership.
+- **A combatant already defeated cannot start or join a fight** (`ALREADY_DEFEATED`): one at or below the defeat rule's threshold, or marked `defeated`, was put in the fight and took turns.
 - **A missing `.bardo/state.json` no longer resets the game.** With events in the log, the next command started the state over (the clock back to Day 1, clocks, stock and rumours gone) without a word. It is now refused with `BAD_CAMPAIGN`.
 - **Undo checks the files in its undo image.** A hand-edited undo image was written back as Bardo's own, so undo was no longer exact. Undo now compares the image's files with the hashes the log recorded and refuses one that differs with `BAD_UNDO`. (The game state in the image has no hash in the log yet; see #73.)
 - **`bardo check` notices missing events.** Lines deleted from the middle of the event log went unreported; a gap in the event numbers is now the warning `EVENTS_MISSING`, which names the missing events.

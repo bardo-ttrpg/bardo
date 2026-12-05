@@ -93,7 +93,10 @@ export function decideMembership(
   const h = e.header;
   const key = bondKey(f.header.id, "member");
   const truth = Object.hasOwn(h.facts, key) ? (h.facts[key] ?? null) : null;
-  const after: Scalar | null = input.leave ? null : (input.rank ?? true);
+  // joining again without --rank keeps the rank the member holds (#76)
+  const after: Scalar | null = input.leave
+    ? null
+    : (input.rank ?? (typeof truth === "string" ? truth : true));
   const party = world.config.party;
   const present = input.gm
     ? []

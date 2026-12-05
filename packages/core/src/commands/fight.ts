@@ -77,6 +77,28 @@ import { partyPlace } from "./record.ts";
 import { addsSecretStat, rollIdFor, statsOf } from "./stats.ts";
 import { type FiredView, firedData, firedView, passedData } from "./time.ts";
 
+/**
+ * Refuses a combatant the campaign's defeat rule already takes out, or one marked defeated: the
+ * rule "takes a combatant out of the fight the moment it is met", so one may not start or join
+ * already met (#76).
+ */
+function notDefeated(world: FightWorld, p: Entity): Refusal | null {
+  const rule = combatSettings(world.config).defeat;
+  const value = rule === null ? undefined : p.header.counters[rule.counter];
+  const met =
+    rule !== null && typeof value === "number" && value <= rule.atMost;
+  if (!met && !p.header.conditions.includes(DEFEATED)) return null;
+  return refuse(
+    "ALREADY_DEFEATED",
+    met && rule !== null
+      ? `${nameOf(world, p.header.id)} is already defeated (${rule.counter} ${value} is at most ${rule.atMost}).`
+      : `${nameOf(world, p.header.id)} is marked ${DEFEATED}.`,
+    met && rule !== null
+      ? `Raise ${rule.counter} first (bardo counter), or leave them out.`
+      : `Remove the condition first (bardo condition ${p.header.id} remove ${DEFEATED}), or leave them out.`,
+  );
+}
+
 export interface FightWorld {
   readonly config: CampaignConfig;
   readonly entities: ReadonlyMap<string, Entity>;
@@ -394,6 +416,8 @@ export function decideFightStart(
   for (const id of ids) {
     const p = person(world, id);
     if (isRefusal(p)) return p;
+    const out = notDefeated(world, p);
+    if (out !== null) return out;
     people.push(p);
   }
   if (input.order !== null && input.initiative !== null)
@@ -741,6 +765,8 @@ export function decideFightJoin(
       "ALREADY_IN_FIGHT",
       `${nameOf(world, input.id)} is already in the fight.`,
     );
+  const out = notDefeated(world, p);
+  if (out !== null) return out;
   const force = input.force === true;
   const reason = input.reason ?? null;
   if (force && reason === null)

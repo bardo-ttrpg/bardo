@@ -14,19 +14,33 @@ export const MAX_NPC_LEGS = 12;
  * with a routine keeps it; one pinned, in a fight or moved by the event itself stays. No tick
  * moves anyone into or out of where the party stands, so the party meets the result where it
  * goes, as it meets anyone. At most `npcActions` NPCs act on a day, taking turns by the day.
+ * An NPC works on one goal at a time: the oldest it has not finished (by the event that made
+ * it, then its id). A goal is finished when its clock is full and the NPC has reached its place,
+ * if it names one; the NPC then goes on to the next, and never back to a finished one (#76).
  */
 export function npcsTick(t: Tick): void {
   const { tuning } = t.w;
   const own = new Map<string, ProgressClock>();
-  for (const c of [...t.clocks].sort((a, b) => (a.id < b.id ? -1 : 1)))
+  const oldestFirst = [...t.clocks].sort((a, b) =>
+    a.made !== b.made ? a.made - b.made : a.id < b.id ? -1 : 1,
+  );
+  for (const c of oldestFirst) {
     if (
-      c.npc !== undefined &&
-      c.gm === true &&
-      !own.has(c.npc) &&
-      t.entities.get(c.npc)?.header.kind === "npc" &&
-      (c.value < c.segments || c.toward !== undefined)
+      c.npc === undefined ||
+      c.gm !== true ||
+      own.has(c.npc) ||
+      t.entities.get(c.npc)?.header.kind !== "npc"
     )
-      own.set(c.npc, c);
+      continue;
+    const there = c.toward !== undefined && placeOf(t, c.npc) === c.toward;
+    // standing at its place: reached, once and for good
+    const k = there && c.reached === undefined ? reach(t, c) : c;
+    if (
+      k.value < k.segments ||
+      (k.toward !== undefined && k.reached === undefined)
+    )
+      own.set(c.npc, k);
+  }
   const ids = [...own.keys()].sort();
   if (ids.length === 0 || tuning.npcActions === 0) return;
   const start = t.day % ids.length;
@@ -75,6 +89,7 @@ export function npcsTick(t: Tick): void {
       const leg = route.ok ? route.legs[0] : undefined;
       if (!leg || t.still.has(from) || t.still.has(leg.to)) break;
       t.at.set(id, leg.to);
+      if (leg.to === c.toward) reach(t, c);
       t.moves.push({ who: id, to: leg.to, minute: t.minute });
       t.add({
         kind: leg.to === c.toward ? "arrived" : "moved",
@@ -86,6 +101,18 @@ export function npcsTick(t: Tick): void {
     }
   }
 }
+
+/** The clock with the NPC at its goal's place from now on (`reached`), in the tick's clocks. */
+function reach(t: Tick, c: ProgressClock): ProgressClock {
+  const i = t.clocks.findIndex((x) => x.id === c.id);
+  const k = { ...(t.clocks[i] ?? c), reached: t.minute };
+  if (i >= 0) t.clocks[i] = k;
+  return k;
+}
+
+/** Where an NPC stands now, this tick's moves included. */
+const placeOf = (t: Tick, id: string) =>
+  t.at.has(id) ? t.at.get(id) : t.entities.get(id)?.header.at;
 
 /** An NPC a tick may move: one standing at a place, with no routine, not pinned, not busy. */
 function movable(t: Tick, id: string): boolean {
