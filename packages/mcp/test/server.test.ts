@@ -132,6 +132,48 @@ describe("the Bardo MCP server", () => {
     expect(r.isError, r.text).toBe(false);
     expect(JSON.parse(r.text)).toMatchObject({ ok: true, command: "scene" });
   });
+  it("runs help and the version alone without a campaign, and refuses --write", async () => {
+    for (const args of [["-h"], ["-v"], ["--json", "--version"]])
+      expect((await call({ args })).isError, args.join(" ")).toBe(false);
+    const w = await call({ args: ["guide", "--write"] });
+    expect(w.isError).toBe(true);
+    expect(w.text).toMatch(/--write writes into a campaign/);
+  });
+  it("will not run without a campaign when one lies above its temporary folder", async () => {
+    // a shared /tmp another user can write to, or a TMPDIR inside a campaign (PR #79 review)
+    const planted = mkdtempSync(join(tmpdir(), "bardo-mcp-planted-"));
+    writeFileSync(join(planted, "bardo.json"), '{"bardo":2,"name":"Planted"}');
+    const tmp = join(planted, "tmp");
+    mkdirSync(tmp);
+    const mine = new Client({ name: "test", version: "0" });
+    try {
+      await mine.connect(
+        new StdioClientTransport({
+          command: process.execPath,
+          args: [BIN],
+          env: {
+            ...(process.env as Record<string, string>),
+            BARDO_CAMPAIGNS: root,
+            TMPDIR: tmp,
+            TEMP: tmp,
+            TMP: tmp,
+          },
+          stderr: "pipe",
+        }),
+      );
+      const guide = (await mine.callTool({
+        name: "bardo",
+        arguments: { args: ["guide"] },
+      })) as { isError?: boolean; content: { text: string }[] };
+      expect(guide.isError).toBe(true);
+      expect(guide.content[0]?.text).toMatch(/A campaign lies above/);
+      expect(guide.content[0]?.text).not.toContain("Planted");
+      expect(existsSync(join(planted, "AGENTS.md"))).toBe(false);
+    } finally {
+      await mine.close();
+      rmSync(planted, { recursive: true, force: true });
+    }
+  });
   it("a call with no campaign finds no campaign above the campaigns folder, and writes nothing", async () => {
     const outer = mkdtempSync(join(tmpdir(), "bardo-mcp-outer-"));
     const mine = new Client({ name: "test", version: "0" });

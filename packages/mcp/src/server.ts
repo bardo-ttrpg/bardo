@@ -150,9 +150,18 @@ const text = (t: string, isError = false) => ({
   ...(isError ? { isError: true } : {}),
 });
 
+const ALONE = ["--help", "-h", "--version", "-v"];
+
 /** What a call may run without a campaign: the guide, and help. */
 const needsNoCampaign = (args: readonly string[]) =>
-  args[0] === "guide" || args[0] === "--version" || args.includes("--help");
+  args[0] === "guide" || args.some((a) => ALONE.includes(a));
+
+/** Whether a folder or one above it holds a campaign, which Bardo would find from there. */
+const campaignAbove = (dir: string): boolean => {
+  if (existsSync(join(dir, "bardo.json"))) return true;
+  const up = dirname(dir);
+  return up !== dir && campaignAbove(up);
+};
 
 /**
  * The words with the command first, or null. The CLI takes global flags before the command, and
@@ -164,8 +173,8 @@ export const commandFirst = (
 ): readonly string[] | null => {
   const at = args.findIndex((a) => !a.startsWith("-"));
   if (at < 0)
-    return args.length === 1 &&
-      ["--help", "-h", "--version", "-v"].includes(args[0] ?? "")
+    return args.some((a) => ALONE.includes(a)) &&
+      args.every((a) => a === "--json" || ALONE.includes(a))
       ? args
       : null;
   const before = args.slice(0, at);
@@ -249,9 +258,20 @@ export function bardoServer(root: string, version: string) {
             "Name the campaign's folder as `campaign` (call `campaigns` to list them).",
             true,
           );
-        // an empty folder of its own, so no campaign above it is found and nothing is written
+        if (args.includes("--write"))
+          return text(
+            "Name the campaign's folder as `campaign`: --write writes into a campaign.",
+            true,
+          );
+        // an empty folder of its own, so the campaigns folder's parents are never searched; and
+        // none above it may hold a campaign Bardo would find (a shared /tmp, a TMPDIR inside one)
         const nowhere = mkdtempSync(join(tmpdir(), "bardo-mcp-"));
         try {
+          if (campaignAbove(nowhere))
+            return text(
+              `A campaign lies above the temporary folder (${tmpdir()}), so Bardo will not run without one: name the campaign's folder as \`campaign\`.`,
+              true,
+            );
           const r = await run(args, nowhere);
           return text(`${r.stdout}${r.stderr}`.trimEnd(), r.code !== 0);
         } finally {
