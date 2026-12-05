@@ -157,4 +157,29 @@ describe("a damaged event log is never buried (issue #73)", () => {
       );
     },
   );
+  // PR #83 review: a torn line that is not the stopped command's own, with its journal pending:
+  // check --fix repairs the line first, then finishes the command, never locking the campaign
+  it.skipIf(!hasBin())(
+    "check --fix repairs a torn line that is not the journal's, then finishes the stopped command",
+    async () => {
+      const dir = await played("One.");
+      const fault = { BARDO_TESTING: "1", BARDO_TEST_FAULT: "state" };
+      expect(bardoBin(dir, ["record", "Two."], fault).code).toBe(86);
+      appendFileSync(log(dir), '{"v":1,"seq":99,"id":"ev-x","ts":"20');
+      const refused = await bardoIn(dir, "record", "Three.", "--json");
+      expect(refused.json).toMatchObject({
+        error: { hint: expect.stringContaining("check --fix") },
+      });
+      const fixed = await bardoIn(dir, "check", "--fix", "--json");
+      expect(fixed.code, fixed.stdout).toBe(0);
+      expect(await checkErrors(dir)).toEqual([]);
+      expect((await bardoIn(dir, "record", "Three.")).code).toBe(0);
+      const commands = readFileSync(log(dir), "utf8")
+        .trimEnd()
+        .split("\n")
+        .map((l) => (JSON.parse(l) as { summary: string }).summary);
+      expect(commands.some((c) => c.includes("Two."))).toBe(true);
+      expect(await checkErrors(dir)).toEqual([]);
+    },
+  );
 });
