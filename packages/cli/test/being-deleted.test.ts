@@ -3,7 +3,7 @@
 // path reads as that folder. The lock, under concurrent commands, then read as a link out of the
 // campaign (BAD_FILE). Such a path is gone, on Windows only.
 import { describe, expect, it } from "vitest";
-import { beingDeleted } from "../src/files.ts";
+import { beingDeleted, realOf } from "../src/files.ts";
 
 describe("a file Windows is deleting (beingDeleted)", () => {
   it("reads a path in $Extend\\$Deleted as gone on Windows", () => {
@@ -22,5 +22,29 @@ describe("a file Windows is deleting (beingDeleted)", () => {
       expect(beingDeleted(p, "win32"), p).toBe(false);
     for (const platform of ["linux", "darwin"] as const)
       expect(beingDeleted("/x/$Extend/$Deleted/y", platform)).toBe(false);
+  });
+  // PR #94 review: a name read in $Deleted is resolved again: a rename over it gives the new
+  // file, an unlink gives ENOENT; one that stays there (a planted folder) stays as it is
+  it("resolves again until the name leaves $Deleted, and keeps one that never does", () => {
+    const deleted = "C:\\$Extend\\$Deleted\\0012";
+    let calls = 0;
+    const renamed = realOf(
+      "C:\\camp\\state.json",
+      () => (++calls < 3 ? deleted : "C:\\camp\\state.json"),
+      "win32",
+    );
+    expect(renamed).toBe("C:\\camp\\state.json");
+    expect(calls).toBe(3);
+    const gone = () =>
+      realOf(
+        "C:\\camp\\.bardo\\lock",
+        () => {
+          throw Object.assign(new Error("gone"), { code: "ENOENT" });
+        },
+        "win32",
+      );
+    expect(gone).toThrow("gone");
+    const planted = "C:\\Users\\x\\$Extend\\$Deleted\\d";
+    expect(realOf("C:\\camp\\npcs", () => planted, "win32")).toBe(planted);
   });
 });
